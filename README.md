@@ -12,6 +12,8 @@ The default is deliberately narrow: one request at a time, a 262,144-token
 context, DFlash K=3, thinking enabled, and Poolside's recommended temperature
 0.7 / top-p 0.95 sampling defaults.
 
+See [BENCHMARK.md](BENCHMARK.md) for the no-speculation versus DFlash benchmark.
+
 ## Requirements
 
 - Linux on an NVIDIA Blackwell GPU with enough memory for roughly 71 GB of

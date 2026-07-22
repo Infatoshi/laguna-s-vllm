@@ -14,3 +14,8 @@ pyproject.toml
 justfile
 scripts/check-runtime.sh
 scripts/sync-vllm-source.sh
+
+# Local benchmark inputs and outputs
+benchmark-prompts.jsonl
+results/
+*-server.log

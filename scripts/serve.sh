@@ -24,7 +24,7 @@ Common overrides:
   LAGUNA_HOST=127.0.0.1
   LAGUNA_PORT=8000
   LAGUNA_API_KEY=laguna-local
-  LAGUNA_SPECULATIVE_TOKENS=3
+  LAGUNA_SPECULATIVE_TOKENS=3  (set to 0 to disable speculation)
   LAGUNA_MAX_MODEL_LEN=262144
   LAGUNA_GPU_MEMORY_UTILIZATION=0.90
   VENV_PATH=./.venv
@@ -48,16 +48,20 @@ if ! command -v nvidia-smi >/dev/null 2>&1; then
 	printf 'nvidia-smi is required.\n' >&2
 	exit 1
 fi
-if [[ ! "$speculative_tokens" =~ ^[1-9][0-9]*$ ]]; then
-	printf 'LAGUNA_SPECULATIVE_TOKENS must be a positive integer.\n' >&2
+if [[ ! "$speculative_tokens" =~ ^[0-9]+$ ]]; then
+	printf 'LAGUNA_SPECULATIVE_TOKENS must be a non-negative integer.\n' >&2
 	exit 1
 fi
 
 nvidia-smi --id="$gpu"
 
-speculative_config=$(printf \
-	'{"model":"%s","num_speculative_tokens":%s,"method":"dflash"}' \
-	"$draft_model" "$speculative_tokens")
+speculative_args=()
+if ((speculative_tokens > 0)); then
+	speculative_config=$(printf \
+		'{"model":"%s","num_speculative_tokens":%s,"method":"dflash"}' \
+		"$draft_model" "$speculative_tokens")
+	speculative_args=(--speculative-config "$speculative_config")
+fi
 
 export CUDA_DEVICE_ORDER=PCI_BUS_ID
 export CUDA_VISIBLE_DEVICES="$gpu"
@@ -69,7 +73,7 @@ exec "$venv_dir/bin/vllm" serve "$target_model" \
 	--max-model-len "$max_model_len" \
 	--max-num-seqs 1 \
 	--gpu-memory-utilization "$gpu_memory_utilization" \
-	--speculative-config "$speculative_config" \
+	"${speculative_args[@]}" \
 	--enable-auto-tool-choice \
 	--tool-call-parser poolside_v1 \
 	--reasoning-parser poolside_v1 \
