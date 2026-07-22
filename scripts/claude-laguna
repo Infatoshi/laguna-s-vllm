@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+base_url=${LAGUNA_BASE_URL:-http://127.0.0.1:8000}
+api_key=${LAGUNA_API_KEY:-laguna-local}
+
+usage() {
+	cat <<'EOF'
+Usage: claude-laguna [claude arguments]
+
+Run one Claude Code process against a Laguna vLLM endpoint without modifying
+shared Claude Code settings.
+
+Environment:
+  LAGUNA_BASE_URL  Endpoint root (default: http://127.0.0.1:8000)
+  LAGUNA_API_KEY   Endpoint API key (default: laguna-local)
+EOF
+}
+
+if [[ ${1:-} == "--help" || ${1:-} == "-h" ]]; then
+	usage
+	exit 0
+fi
+if ! command -v claude >/dev/null 2>&1; then
+	printf 'Claude Code is not installed or is not on PATH.\n' >&2
+	exit 1
+fi
+
+exec env \
+	ANTHROPIC_BASE_URL="$base_url" \
+	ANTHROPIC_AUTH_TOKEN="$api_key" \
+	ANTHROPIC_MODEL=laguna \
+	ANTHROPIC_SMALL_FAST_MODEL=laguna \
+	ANTHROPIC_CUSTOM_MODEL_OPTION=laguna \
+	CLAUDE_CODE_SUBAGENT_MODEL=laguna \
+	CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
+	claude --model laguna "$@"

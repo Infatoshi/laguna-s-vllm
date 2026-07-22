@@ -1,0 +1,69 @@
+diff --git a/vllm/v1/attention/backends/flashinfer.py b/vllm/v1/attention/backends/flashinfer.py
+index 5e2295c..49f4b83 100755
+--- a/vllm/v1/attention/backends/flashinfer.py
++++ b/vllm/v1/attention/backends/flashinfer.py
+@@ -1173,7 +1173,24 @@ class FlashInferMetadataBuilder(AttentionMetadataBuilder[FlashInferMetadata]):
+         # seq_lens_cpu is not needed since TRTLLM paths use GPU tensors
+         # (block_tables, seq_lens) directly.
+         needs_seq_lens_cpu = self.use_dcp or use_cascade or not all_uses_trtllm
+-        seq_lens_cpu = common_attn_metadata.seq_lens_cpu if needs_seq_lens_cpu else None
++        # Async speculative decode at num_reqs=1 has an exact device length but
++        # only an optimistic CPU upper bound because rejection accounting stays
++        # on GPU. Use the upper bound for FlashInfer's host-side launch plan,
++        # then patch its runtime metadata with the exact device value below.
++        # This avoids a blocking scalar D2H without changing the attention kernel.
++        use_single_req_gpu_metadata = (
++            num_reqs == 1
++            and not self.use_dcp
++            and not use_cascade
++            and needs_seq_lens_cpu
++            and common_attn_metadata.seq_lens_cpu_upper_bound is not None
++        )
++        if use_single_req_gpu_metadata:
++            seq_lens_cpu = common_attn_metadata.seq_lens_cpu_upper_bound[:1]
++        else:
++            seq_lens_cpu = (
++                common_attn_metadata.seq_lens_cpu if needs_seq_lens_cpu else None
++            )
+         seq_lens_np = seq_lens_cpu.numpy() if seq_lens_cpu is not None else None
+         num_blocks_np = (
+             (seq_lens_np + (page_size - 1)) // page_size
+@@ -1381,6 +1398,14 @@ class FlashInferMetadataBuilder(AttentionMetadataBuilder[FlashInferMetadata]):
+                         fixed_split_size=self.prefill_fixed_split_size,
+                         disable_split_kv=self.disable_split_kv,
+                     )
++                    if use_single_req_gpu_metadata:
++                        _set_single_request_runtime_metadata_kernel[(1,)](
++                            seq_lens[prefill_start:],
++                            prefill_wrapper._paged_kv_indptr_buf,
++                            prefill_wrapper._paged_kv_last_page_len_buf,
++                            prefill_wrapper._kv_lens_buffer,
++                            page_size,
++                        )
+                 attn_metadata.prefill = FIPrefill(wrapper=prefill_wrapper)
+ 
+         ## DECODE PATHWAY
+@@ -2226,6 +2251,23 @@ def fast_plan_decode(
+     )
+ 
+ 
++@triton.jit
++def _set_single_request_runtime_metadata_kernel(
++    seq_lens,
++    paged_kv_indptr,
++    paged_kv_last_page_len,
++    kv_lens,
++    page_size: tl.constexpr,
++):
++    seq_len = tl.load(seq_lens)
++    num_blocks = (seq_len + page_size - 1) // page_size
++    last_page_len = (seq_len - 1) % page_size + 1
++    tl.store(paged_kv_indptr, 0)
++    tl.store(paged_kv_indptr + 1, num_blocks)
++    tl.store(paged_kv_last_page_len, last_page_len)
++    tl.store(kv_lens, seq_len)
++
++
+ @triton.jit
+ def _copy_page_indices_kernel(
+     page_indices,

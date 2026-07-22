@@ -1,0 +1,16 @@
+# Reconstructed environment and downloaded/build artifacts
+.venv/
+vllm/
+runtime/
+__pycache__/
+*.pyc
+*.log
+
+# Local profiling and migration records, intentionally not part of the handoff
+DEVLOG.md
+SPEC.md
+requirements.lock
+pyproject.toml
+justfile
+scripts/check-runtime.sh
+scripts/sync-vllm-source.sh
